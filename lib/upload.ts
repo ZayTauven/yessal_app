@@ -38,7 +38,9 @@ import { ErreurLisible } from "./api";
  * datent d'avant ce changement.
  */
 export const PLAFOND_FICHIER_MO = 15;
-export const PLAFOND_VIDEO_MO = 100;
+/* Aligné sur `MAX_VIDEO_UPLOAD_SIZE` (Django) et `MAX_VIDEO_FILE_SIZE_MB` (web).
+   Relevé de 100 à 500 Mo le 2026-11-22. */
+export const PLAFOND_VIDEO_MO = 500;
 export const PLAFOND_FICHIER_OCTETS = PLAFOND_FICHIER_MO * 1024 * 1024;
 export const PLAFOND_VIDEO_OCTETS = PLAFOND_VIDEO_MO * 1024 * 1024;
 
