@@ -12,6 +12,7 @@
       },
       "env": {
         "EXPO_PUBLIC_API_URL": "https://api-yessal.kasigroupe.tech/api",
+        "EXPO_PUBLIC_WEB_URL": "https://yessal.kasigroupe.tech",
         "EXPO_PUBLIC_PUSHER_KEY": "bea7b0eb7536983d2be8",
         "EXPO_PUBLIC_PUSHER_CLUSTER": "eu"
       }
@@ -30,6 +31,7 @@
       },
       "env": {
         "EXPO_PUBLIC_API_URL": "https://api-yessal.kasigroupe.tech/api",
+        "EXPO_PUBLIC_WEB_URL": "https://yessal.kasigroupe.tech",
         "EXPO_PUBLIC_PUSHER_KEY": "bea7b0eb7536983d2be8",
         "EXPO_PUBLIC_PUSHER_CLUSTER": "eu"
       }
@@ -41,6 +43,7 @@
       },
       "env": {
         "EXPO_PUBLIC_API_URL": "https://api-yessal.kasigroupe.tech/api",
+        "EXPO_PUBLIC_WEB_URL": "https://yessal.kasigroupe.tech",
         "EXPO_PUBLIC_PUSHER_KEY": "bea7b0eb7536983d2be8",
         "EXPO_PUBLIC_PUSHER_CLUSTER": "eu"
       }

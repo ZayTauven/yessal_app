@@ -50,6 +50,7 @@ import { Toggle } from "@/components/ui/Toggle";
 import { TitleSelectionModal } from "@/components/profile/TitleSelectionModal";
 import { ApiError } from "@/lib/api";
 import { AuthService } from "@/lib/auth.service";
+import { ouvrirConfidentialite } from "@/lib/legal";
 import { ProfileService } from "@/lib/profile.service";
 import { useAuthStore } from "@/store/auth.store";
 import type {
@@ -408,6 +409,11 @@ export default function SettingsScreen() {
             label="Aide et contact"
             hint="Joindre le responsable de votre Daara."
             onPress={() => router.push("/contact")}
+          />
+          <LinkRow
+            label="Politique de confidentialité"
+            hint="Ce que Yessal Gui fait de vos données."
+            onPress={() => void ouvrirConfidentialite()}
             last
           />
           {/*

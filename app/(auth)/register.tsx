@@ -34,6 +34,7 @@ import {
   type DialCountry,
 } from "@/lib/dial-codes";
 import { AuthService } from "@/lib/auth.service";
+import { ouvrirConfidentialite } from "@/lib/legal";
 import { useAuthStore } from "@/store/auth.store";
 import type { DaaraOption, LDDOption } from "@/types";
 import {
@@ -493,6 +494,20 @@ export default function RegisterScreen() {
               loading={isLoading}
               style={styles.submit}
             />
+
+            {/* Avant l'envoi, pas après : c'est ici que le membre confie son
+                nom et son numéro pour la première fois. Même phrase que le web. */}
+            <Text style={styles.legal}>
+              Vos données sont traitées comme le décrit notre{" "}
+              <Text
+                style={styles.footerLink}
+                accessibilityRole="link"
+                onPress={() => void ouvrirConfidentialite()}
+              >
+                politique de confidentialité
+              </Text>
+              .
+            </Text>
           </View>
 
           <View style={styles.footerWrap}>
@@ -721,6 +736,13 @@ const styles = StyleSheet.create({
   successNote: { ...Type.label, color: Status.warning, textAlign: "center" },
   successFooter: { paddingHorizontal: GUTTER, paddingBottom: Space.xl },
 
+  legal: {
+    ...Type.label,
+    color: Ink[500],
+    lineHeight: 18,
+    textAlign: "center",
+    marginTop: Space.md,
+  },
   footerWrap: { marginTop: Space.xxxl, alignItems: "center" },
   footer: { ...Type.body, color: Ink[500] },
   footerLink: { color: Violet[700], fontFamily: Type.label.fontFamily },
