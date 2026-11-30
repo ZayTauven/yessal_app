@@ -294,8 +294,32 @@ export interface Tutelle {
    */
   avatar_url?: string | null;
   phone?: string | null;
+  /**
+   * Le rattachement au compte du proche (`TutelleViewSet.rattacher`) :
+   * `pending` tant que le proche n'a pas répondu, `linked` une fois accepté.
+   */
+  link_status: TutelleLinkStatus;
+  /** Le numéro que le TUTEUR a saisi — jamais le nom du compte visé. */
+  pending_phone?: string | null;
+  link_requested_at?: string | null;
   created_at?: string;
   updated_at?: string;
+}
+
+export type TutelleLinkStatus = "none" | "pending" | "linked";
+
+/** Une fiche vue par le PROCHE : qui le porte, et où en est le lien. */
+export interface TutellePortee {
+  id: number;
+  first_name: string;
+  last_name: string;
+  relation: string;
+  tutor_name: string;
+  tutor_avatar_url: string | null;
+  link_status: "pending" | "linked";
+  link_requested_at: string | null;
+  /** Le tuteur ne la porte plus ; le lien, lui, tient jusqu'à ce qu'on le défasse. */
+  archived: boolean;
 }
 
 export interface CreateTutellePayload {

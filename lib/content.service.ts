@@ -20,6 +20,7 @@ import type {
   EventItem,
   Message,
   Tutelle,
+  TutellePortee,
   NewsPost,
 } from "@/types";
 import type {
@@ -351,6 +352,9 @@ function normalizeTutelle(item: any): Tutelle {
     /* `null` quand la tutelle n'est rattachée à aucun compte — le cas courant. */
     avatar_url: absoluteMediaUrl(item.avatar_url),
     phone: item.phone ?? null,
+    link_status: item.link_status ?? (item.linked_user ? "linked" : "none"),
+    pending_phone: item.pending_phone ?? null,
+    link_requested_at: item.link_requested_at ?? null,
     created_at: item.created_at,
     updated_at: item.updated_at,
   };
@@ -847,6 +851,58 @@ export const ContentService = {
    */
   async deleteTutelle(id: number): Promise<void> {
     await api.delete(`tutelles/${id}/`);
+  },
+
+  /*
+    ── Le rattachement d'une fiche au compte du proche ─────────────────────
+    Le tuteur demande par le numéro EXACT ; le proche accepte ou refuse ;
+    chacun peut défaire le lien. Les deux côtés vivent sur « Mes tutelles ».
+  */
+
+  /** Côté tuteur : demander au titulaire de ce numéro de rattacher la fiche. */
+  async rattacherTutelle(id: number, phone: string): Promise<Tutelle> {
+    const data = await api.post<any>(`tutelles/${id}/rattacher/`, { phone });
+    return normalizeTutelle(data);
+  },
+
+  async annulerRattachement(id: number): Promise<Tutelle> {
+    const data = await api.post<any>(`tutelles/${id}/annuler-rattachement/`, {});
+    return normalizeTutelle(data);
+  },
+
+  /** Côté tuteur : défaire le lien. Les Jëfs restent au nom du proche. */
+  async delierTutelle(id: number): Promise<Tutelle> {
+    const data = await api.post<any>(`tutelles/${id}/delier/`, {});
+    return normalizeTutelle(data);
+  },
+
+  /** Côté proche : les fiches qui me visent — demandes et liens acceptés. */
+  async getTutellesQuiMePortent(): Promise<TutellePortee[]> {
+    const data = await api.get<any>("tutelles/me-portent/");
+    return unwrapList(data).map((item: any) => ({
+      id: item.id,
+      first_name: item.first_name,
+      last_name: item.last_name,
+      relation: item.relation,
+      tutor_name: item.tutor_name,
+      tutor_avatar_url: absoluteMediaUrl(item.tutor_avatar_url),
+      link_status: item.link_status === "linked" ? "linked" : "pending",
+      link_requested_at: item.link_requested_at ?? null,
+      archived: Boolean(item.archived),
+    }));
+  },
+
+  async accepterRattachement(id: number): Promise<void> {
+    await api.post(`tutelles/${id}/accepter/`, {});
+  },
+
+  async refuserRattachement(id: number): Promise<void> {
+    await api.post(`tutelles/${id}/refuser/`, {});
+  },
+
+  /** Côté proche : se détacher. Il ne voit plus les Jëfs faits en son nom. */
+  async detacherTutelle(id: number): Promise<void> {
+    await api.post(`tutelles/${id}/detacher/`, {});
   },
 
   async getAnalytics(): Promise<AnalyticsResponse> {

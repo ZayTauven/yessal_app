@@ -49,6 +49,20 @@
  * ⚠ Retirer une tutelle N'EFFACE AUCUN Jëf. Les dons déjà faits en son nom
  * restent au registre — c'est dit dans la confirmation, parce que c'est
  * exactement ce qu'on craint en appuyant.
+ *
+ * ── Le rattachement au compte du proche (2026-11-30) ────────────────────────
+ *
+ * Les deux côtés vivent ici, et c'est ici qu'ouvrent les notifications
+ * (`/dashboard/tutelles` → `/profile/tutelle`) :
+ *
+ *   · le TUTEUR demande, sur une fiche, le rattachement au compte qui porte
+ *     tel numéro — exact, sans recherche par nom ; il peut annuler sa demande
+ *     ou retirer le lien ;
+ *   · le PROCHE voit, en tête, « Ceux qui vous portent » : il accepte ou
+ *     refuse une demande, et peut se détacher.
+ *
+ * Accepter fait apparaître d'un coup tous les Jëfs faits en son nom, y
+ * compris ceux d'avant le lien : rien n'est copié, l'historique se calcule.
  */
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -64,16 +78,20 @@ import {
 } from "react-native";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Heart, Pencil, Trash2, UserPlus } from "lucide-react-native";
+import { Heart, Link2, Pencil, Trash2, UserPlus } from "lucide-react-native";
 
+import { Avatar } from "@/components/ui/Avatar";
+import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
 import { ErrorState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import { SkeletonTutelleCard } from "@/components/ui/Skeleton";
 import { TutelleCard, TutelleEmptyState } from "@/components/profile/TutelleCard";
+import { messageApi } from "@/lib/api";
 import { ContentService } from "@/lib/content.service";
-import type { Tutelle } from "@/types/content.types";
+import type { Tutelle, TutellePortee } from "@/types/content.types";
 import {
   GUTTER,
   HIT,
@@ -92,19 +110,33 @@ import {
 interface State {
   status: "loading" | "ready" | "failed";
   tutelles: Tutelle[];
+  /** Les fiches d'AUTRES membres qui me visent : demandes et liens acceptés. */
+  portent: TutellePortee[];
 }
 
+/** L'échec de « Ceux qui vous portent » n'est pas fatal : on montre ses proches. */
 async function fetchTutelles(): Promise<State> {
   try {
-    return { status: "ready", tutelles: await ContentService.getTutelles() };
+    const [tutelles, portent] = await Promise.all([
+      ContentService.getTutelles(),
+      ContentService.getTutellesQuiMePortent().catch(() => [] as TutellePortee[]),
+    ]);
+    return { status: "ready", tutelles, portent };
   } catch {
-    return { status: "failed", tutelles: [] };
+    return { status: "failed", tutelles: [], portent: [] };
   }
 }
 
+const nomDe = (t: { first_name: string; last_name: string }) =>
+  `${t.first_name} ${t.last_name}`.trim();
+
 export default function TutelleScreen() {
   const router = useRouter();
-  const [state, setState] = useState<State>({ status: "loading", tutelles: [] });
+  const [state, setState] = useState<State>({ status: "loading", tutelles: [], portent: [] });
+  /** La fiche dont on demande le rattachement — `null` : feuille fermée. */
+  const [linking, setLinking] = useState<Tutelle | null>(null);
+  /** Le geste en cours (`accepter-12`, `delier-4`…) : un seul bouton tourne. */
+  const [busy, setBusy] = useState<string | null>(null);
   /** `null` = création. Une tutelle = correction de celle-là. */
   const [editing, setEditing] = useState<Tutelle | null>(null);
   const [formOpen, setFormOpen] = useState(false);
@@ -183,6 +215,127 @@ export default function TutelleScreen() {
     );
   }, []);
 
+  const remplacer = useCallback((saved: Tutelle) => {
+    setState((previous) => ({
+      ...previous,
+      tutelles: previous.tutelles.map((t) => (t.id === saved.id ? saved : t)),
+    }));
+  }, []);
+
+  /** Un geste réseau, un bouton qui tourne, une alerte lisible en cas d'échec. */
+  const geste = useCallback(
+    async (cle: string, titreEchec: string, action: () => Promise<void>) => {
+      setBusy(cle);
+      try {
+        await action();
+      } catch (error) {
+        Alert.alert(titreEchec, messageApi(error, "Réessayez dans un instant."));
+      } finally {
+        setBusy(null);
+      }
+    },
+    [],
+  );
+
+  // ── Côté tuteur ──────────────────────────────────────────────────────────
+
+  const annulerDemande = useCallback(
+    (tutelle: Tutelle) =>
+      geste(`annuler-${tutelle.id}`, "Annulation impossible", async () => {
+        remplacer(await ContentService.annulerRattachement(tutelle.id));
+      }),
+    [geste, remplacer],
+  );
+
+  const delier = useCallback(
+    (tutelle: Tutelle) => {
+      const nom = nomDe(tutelle);
+      Alert.alert(
+        `Retirer le lien avec le compte de ${nom} ?`,
+        "Ce proche ne verra plus les Jëfs faits en son nom. Ces Jëfs restent à votre registre, à son nom.",
+        [
+          { text: "Annuler", style: "cancel" },
+          {
+            text: "Retirer le lien",
+            style: "destructive",
+            onPress: () =>
+              geste(`delier-${tutelle.id}`, "Retrait impossible", async () => {
+                remplacer(await ContentService.delierTutelle(tutelle.id));
+              }),
+          },
+        ],
+      );
+    },
+    [geste, remplacer],
+  );
+
+  // ── Côté proche ──────────────────────────────────────────────────────────
+
+  const accepter = useCallback(
+    (fiche: TutellePortee) =>
+      geste(`accepter-${fiche.id}`, "Acceptation impossible", async () => {
+        await ContentService.accepterRattachement(fiche.id);
+        setState((previous) => ({
+          ...previous,
+          portent: previous.portent.map((p) =>
+            p.id === fiche.id ? { ...p, link_status: "linked" } : p,
+          ),
+        }));
+      }),
+    [geste],
+  );
+
+  const retirerDeLaListe = useCallback((id: number) => {
+    setState((previous) => ({
+      ...previous,
+      portent: previous.portent.filter((p) => p.id !== id),
+    }));
+  }, []);
+
+  const refuser = useCallback(
+    (fiche: TutellePortee) => {
+      Alert.alert(
+        "Refuser la demande ?",
+        "La personne qui vous porte en sera informée. Elle pourra toujours contribuer en votre nom, sans que vous le voyiez ici.",
+        [
+          { text: "Annuler", style: "cancel" },
+          {
+            text: "Refuser",
+            style: "destructive",
+            onPress: () =>
+              geste(`refuser-${fiche.id}`, "Refus impossible", async () => {
+                await ContentService.refuserRattachement(fiche.id);
+                retirerDeLaListe(fiche.id);
+              }),
+          },
+        ],
+      );
+    },
+    [geste, retirerDeLaListe],
+  );
+
+  const detacher = useCallback(
+    (fiche: TutellePortee) => {
+      Alert.alert(
+        `Vous détacher de ${fiche.tutor_name} ?`,
+        "Vous ne verrez plus les Jëfs faits en votre nom. Ils restent au registre.",
+        [
+          { text: "Annuler", style: "cancel" },
+          {
+            text: "Me détacher",
+            style: "destructive",
+            onPress: () =>
+              geste(`detacher-${fiche.id}`, "Impossible de vous détacher", async () => {
+                await ContentService.detacherTutelle(fiche.id);
+                retirerDeLaListe(fiche.id);
+              }),
+          },
+        ],
+      );
+    },
+    [geste, retirerDeLaListe],
+  );
+
   const donateFor = useCallback(
     (tutelle: Tutelle) => {
       router.push({
@@ -206,6 +359,24 @@ export default function TutelleScreen() {
       />
 
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        {state.portent.length > 0 ? (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Ceux qui vous portent</Text>
+            {state.portent.map((fiche) => (
+              <PorteurCard
+                key={fiche.id}
+                fiche={fiche}
+                busy={busy}
+                onAccept={() => accepter(fiche)}
+                onRefuse={() => refuser(fiche)}
+                onDetach={() => detacher(fiche)}
+              />
+            ))}
+          </View>
+        ) : null}
+
+        {state.portent.length > 0 ? <Text style={styles.sectionTitle}>Vos proches</Text> : null}
+
         <Text style={styles.lead}>
           Porter un proche, c&apos;est contribuer aux Ndiguels en son nom. Les
           personnes enregistrées ici apparaissent au moment du Jëf.
@@ -275,6 +446,13 @@ export default function TutelleScreen() {
                     />
                   </Pressable>
                 </View>
+                <LienCompte
+                  tutelle={tutelle}
+                  busy={busy}
+                  onLink={() => setLinking(tutelle)}
+                  onCancel={() => annulerDemande(tutelle)}
+                  onUnlink={() => delier(tutelle)}
+                />
               </View>
             ))}
           </View>
@@ -303,7 +481,286 @@ export default function TutelleScreen() {
         onCreated={onCreated}
         onUpdated={onUpdated}
       />
+
+      <RattachementSheet
+        key={linking ? `lien-${linking.id}` : "lien"}
+        tutelle={linking}
+        onClose={() => setLinking(null)}
+        onSent={(saved) => {
+          remplacer(saved);
+          setLinking(null);
+        }}
+      />
     </SafeAreaView>
+  );
+}
+
+/**
+ * L'état du lien sous une fiche, côté TUTEUR — une ligne, un geste.
+ *
+ *   aucun     « Rattacher à son compte »
+ *   attente   « Demande envoyée au +221… » · Annuler
+ *   lié       « Compte lié » · Retirer le lien
+ */
+function LienCompte({
+  tutelle,
+  busy,
+  onLink,
+  onCancel,
+  onUnlink,
+}: {
+  tutelle: Tutelle;
+  busy: string | null;
+  onLink: () => void;
+  onCancel: () => void;
+  onUnlink: () => void;
+}) {
+  if (tutelle.link_status === "linked") {
+    return (
+      <View style={styles.lien}>
+        <Badge label="Compte lié" tone="active" />
+        <Text style={styles.lienTexte} numberOfLines={1}>
+          {tutelle.phone ?? "Voit les Jëfs faits en son nom"}
+        </Text>
+        <LienAction
+          label="Retirer le lien"
+          onPress={onUnlink}
+          disabled={busy === `delier-${tutelle.id}`}
+          tone="danger"
+        />
+      </View>
+    );
+  }
+  if (tutelle.link_status === "pending") {
+    return (
+      <View style={styles.lien}>
+        <Badge label="En attente" tone="upcoming" />
+        <Text style={styles.lienTexte} numberOfLines={1}>
+          Demande envoyée au {tutelle.pending_phone}
+        </Text>
+        <LienAction
+          label="Annuler"
+          onPress={onCancel}
+          disabled={busy === `annuler-${tutelle.id}`}
+        />
+      </View>
+    );
+  }
+  return (
+    <Pressable
+      onPress={onLink}
+      accessibilityRole="button"
+      accessibilityLabel={`Rattacher la fiche de ${tutelle.first_name} à son compte`}
+      style={({ pressed }) => [styles.lienBouton, pressed && styles.pressed]}
+    >
+      <Link2 size={14} color={Violet[700]} strokeWidth={1.75} />
+      <Text style={styles.lienBoutonTexte}>Rattacher à son compte</Text>
+    </Pressable>
+  );
+}
+
+function LienAction({
+  label,
+  onPress,
+  disabled,
+  tone = "neutral",
+}: {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+  tone?: "neutral" | "danger";
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      hitSlop={8}
+      style={({ pressed }) => [pressed && styles.pressed]}
+    >
+      <Text
+        style={[
+          styles.lienActionTexte,
+          tone === "danger" && { color: Status.error },
+          disabled && { color: Ink[300] },
+        ]}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+/**
+ * Une fiche d'un AUTRE membre qui me vise. En attente : accepter ou refuser.
+ * Acceptée : je vois les Jëfs faits en mon nom, et je peux me détacher.
+ */
+function PorteurCard({
+  fiche,
+  busy,
+  onAccept,
+  onRefuse,
+  onDetach,
+}: {
+  fiche: TutellePortee;
+  busy: string | null;
+  onAccept: () => void;
+  onRefuse: () => void;
+  onDetach: () => void;
+}) {
+  const relation = fiche.relation?.trim();
+  return (
+    <Card style={styles.porteur}>
+      <View style={styles.porteurTete}>
+        <Avatar uri={fiche.tutor_avatar_url} name={fiche.tutor_name} size={40} />
+        <View style={styles.porteurIdentite}>
+          <Text style={styles.porteurNom} numberOfLines={1}>
+            {fiche.tutor_name}
+          </Text>
+          <Text style={styles.porteurTexte}>
+            vous porte sous le nom de {nomDe(fiche)}
+            {relation ? ` (${relation})` : ""}
+          </Text>
+        </View>
+      </View>
+
+      {fiche.link_status === "pending" ? (
+        <>
+          <Text style={styles.porteurAide}>
+            En acceptant, vous verrez les Jëfs faits en votre nom — ceux d&apos;avant
+            compris — et cette personne verra votre numéro et votre photo.
+          </Text>
+          <View style={styles.porteurActions}>
+            <Button
+              label="Refuser"
+              variant="secondary"
+              size="md"
+              onPress={onRefuse}
+              loading={busy === `refuser-${fiche.id}`}
+              style={styles.action}
+            />
+            <Button
+              label="Accepter"
+              size="md"
+              onPress={onAccept}
+              loading={busy === `accepter-${fiche.id}`}
+              style={styles.actionWide}
+            />
+          </View>
+        </>
+      ) : (
+        <View style={styles.lien}>
+          <Badge label="Lié" tone="active" />
+          <Text style={styles.lienTexte} numberOfLines={2}>
+            Vous voyez les Jëfs faits en votre nom.
+          </Text>
+          <LienAction
+            label="Me détacher"
+            onPress={onDetach}
+            disabled={busy === `detacher-${fiche.id}`}
+            tone="danger"
+          />
+        </View>
+      )}
+    </Card>
+  );
+}
+
+/**
+ * Demander le rattachement : un numéro, rien d'autre.
+ *
+ * Pas d'annuaire, pas de recherche par nom. Le serveur répond ce qu'il sait
+ * (« aucun membre actif n'utilise ce numéro », « c'est votre propre
+ * numéro »…) et l'erreur s'affiche SOUS le champ, là où on corrige.
+ */
+function RattachementSheet({
+  tutelle,
+  onClose,
+  onSent,
+}: {
+  tutelle: Tutelle | null;
+  onClose: () => void;
+  onSent: (saved: Tutelle) => void;
+}) {
+  const [phone, setPhone] = useState("");
+  const [error, setError] = useState<string | undefined>();
+  const [sending, setSending] = useState(false);
+
+  const submit = useCallback(async () => {
+    if (!tutelle) return;
+    const numero = phone.trim();
+    if (!numero) {
+      setError("Saisissez le numéro de téléphone du proche.");
+      return;
+    }
+    setSending(true);
+    setError(undefined);
+    try {
+      onSent(await ContentService.rattacherTutelle(tutelle.id, numero));
+    } catch (e) {
+      setError(messageApi(e, "La demande n'a pas pu être envoyée."));
+    } finally {
+      setSending(false);
+    }
+  }, [onSent, phone, tutelle]);
+
+  return (
+    <Modal
+      visible={tutelle !== null}
+      transparent
+      animationType="slide"
+      onRequestClose={onClose}
+      statusBarTranslucent
+      navigationBarTranslucent
+    >
+      <KeyboardAvoidingView
+        style={styles.sheetShell}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+      >
+        <Pressable style={styles.backdrop} accessibilityLabel="Fermer" onPress={onClose} />
+        <ScrollView
+          style={styles.sheetScroll}
+          contentContainerStyle={styles.sheet}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          bounces={false}
+        >
+          <View style={styles.grabber} />
+          <Text style={styles.sheetTitle}>
+            Rattacher {tutelle ? nomDe(tutelle) : ""} à son compte
+          </Text>
+          <Text style={styles.lead}>
+            Saisissez le numéro avec lequel ce proche se connecte à Yessal Gui.
+            Ce proche recevra une demande à accepter.
+          </Text>
+
+          <Input
+            label="Numéro de téléphone"
+            placeholder="77 000 00 00 ou +33 6 12 34 56 78"
+            value={phone}
+            onChangeText={(v) => {
+              setPhone(v);
+              setError(undefined);
+            }}
+            keyboardType="phone-pad"
+            autoComplete="tel"
+            returnKeyType="send"
+            onSubmitEditing={submit}
+            error={error}
+          />
+
+          <View style={styles.sheetActions}>
+            <Button label="Annuler" variant="secondary" onPress={onClose} style={styles.action} />
+            <Button
+              label="Envoyer la demande"
+              onPress={submit}
+              loading={sending}
+              style={styles.actionWide}
+            />
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </Modal>
   );
 }
 
@@ -493,6 +950,29 @@ const styles = StyleSheet.create({
   lead: { ...Type.body, color: Ink[500] },
   list: { gap: Space.md },
   entry: { gap: Space.xs },
+
+  section: { gap: Space.md },
+  sectionTitle: { ...Type.label, color: Ink[500], textTransform: "uppercase" },
+
+  lien: { flexDirection: "row", alignItems: "center", gap: Space.sm },
+  lienTexte: { ...Type.label, color: Ink[500], flex: 1 },
+  lienActionTexte: { ...UIType.chipLabel, color: Violet[700] },
+  lienBouton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Space.xs,
+    alignSelf: "flex-start",
+    paddingVertical: Space.xs,
+  },
+  lienBoutonTexte: { ...UIType.chipLabel, color: Violet[700] },
+
+  porteur: { gap: Space.md },
+  porteurTete: { flexDirection: "row", alignItems: "center", gap: Space.md },
+  porteurIdentite: { flex: 1, gap: 2 },
+  porteurNom: { ...UIType.personName, color: Ink[900] },
+  porteurTexte: { ...Type.label, color: Ink[500] },
+  porteurAide: { ...Type.body, color: Ink[500] },
+  porteurActions: { flexDirection: "row", gap: Space.md },
 
   actions: { flexDirection: "row", alignItems: "center", gap: Space.sm },
   iconAction: {
