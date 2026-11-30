@@ -57,6 +57,11 @@ export interface Donation {
   donor_name?: string;
   beneficiary?: number | null;
   beneficiary_name?: string | null;
+  /**
+   * Fait EN MON NOM par un membre qui me porte en tutelle (rattachement
+   * accepté) : il compte dans « Mes Jëfs », avec une étiquette qui dit qui.
+   */
+  en_mon_nom?: boolean;
   amount: number;
   /** Lecture : un don ancien peut porter une valeur héritée. */
   payment_method: AnyPaymentMethod;

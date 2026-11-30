@@ -3,7 +3,8 @@ export type UserRole =
   | "chef_daara"
   | "collector"
   | "member"
-  | "tutelle"
+  /* `tutelle` n'est plus un rôle depuis le 2026-11-30 : un proche porté est
+     un talubé, ou n'a pas de compte. La tutelle reste le nom du module. */
   /** Sangue Bi, la guide du Kourel : voit tout, annonce, ne modifie rien. */
   | "guide";
 

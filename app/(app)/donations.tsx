@@ -153,7 +153,11 @@ export default function DonationsScreen() {
   }, []);
 
   const mine = useMemo(
-    () => (segmented ? state.donations.filter((d) => d.donor === user?.id) : state.donations),
+    () =>
+      segmented
+        ? /* « Mes Jëfs » compte aussi ceux qu'on a faits en son nom. */
+          state.donations.filter((d) => d.donor === user?.id || d.en_mon_nom)
+        : state.donations,
     [segmented, state.donations, user?.id],
   );
   const collected = useMemo(
@@ -460,6 +464,14 @@ function DonationCard({
             numberOfLines={2}
             style={styles.donorLine}
           />
+        ) : donation.en_mon_nom ? (
+          /* Un autre l'a fait pour moi : l'étiquette dit qui — sauf s'il a
+             choisi l'anonymat, que le serveur respecte déjà. */
+          <Text style={[styles.beneficiary, styles.enMonNom]} numberOfLines={2}>
+            {donation.is_anonymous
+              ? "En votre nom"
+              : `En votre nom · par ${donation.donor_name || "—"}`}
+          </Text>
         ) : (
           <Text style={styles.beneficiary} numberOfLines={2}>
             {donation.beneficiary_name ? `Pour ${donation.beneficiary_name}` : "En mon nom"}
@@ -525,5 +537,6 @@ const styles = StyleSheet.create({
   amount: { ...Type.amountCard, color: montant },
   amountUnconfirmed: { color: Ink[500] },
   beneficiary: { ...Type.micro, color: Ink[500], flex: 1, textAlign: "right" },
+  enMonNom: { color: Violet[700] },
   donorLine: { flex: 1 },
 });

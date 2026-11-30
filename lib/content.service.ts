@@ -152,6 +152,7 @@ function normalizeDonation(item: any): Donation {
     donor_name: item.donor_name ?? undefined,
     beneficiary: item.beneficiary ?? null,
     beneficiary_name: item.beneficiary_name ?? null,
+    en_mon_nom: Boolean(item.en_mon_nom),
     amount: toNumber(item.amount),
     payment_method: item.payment_method,
     payment_status: item.payment_status,

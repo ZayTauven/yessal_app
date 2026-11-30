@@ -77,7 +77,7 @@ const FILTERS: { key: Filter; label: string }[] = [
  * liste — `CampaignViewSet.get_queryset`, action `list` seulement : le détail
  * reste joignable par lien. La puce n'aurait donc jamais rien montré.
  */
-const HIDES_COMPLETED: readonly string[] = ["member", "tutelle"];
+const HIDES_COMPLETED: readonly string[] = ["member"];
 
 /**
  * Libellé et ton de chaque statut. Le ton est sémantique, pas décoratif :

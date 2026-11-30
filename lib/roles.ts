@@ -65,7 +65,6 @@ export const ROLE_LABEL: Record<string, string> = {
   member: "Talubé",
   collector: "Collecteur",
   chef_daara: "Coordinateur du Daara",
-  tutelle: "Tutelle",
   admin: "Administrateur",
   guide: "Sangue Bi",
 };
