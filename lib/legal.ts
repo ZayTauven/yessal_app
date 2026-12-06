@@ -11,6 +11,20 @@ import { Config } from "@/constants/configs";
  */
 export const CONFIDENTIALITE_URL = `${Config.WEB_URL}/confidentialite`;
 
+/** Les conditions d'utilisation, même principe : une rédaction, sur le web. */
+export const CONDITIONS_URL = `${Config.WEB_URL}/conditions`;
+
+export async function ouvrirConditions(): Promise<void> {
+  try {
+    await WebBrowser.openBrowserAsync(CONDITIONS_URL);
+  } catch {
+    Alert.alert(
+      "Page indisponible",
+      `Les conditions d'utilisation n'ont pas pu s'ouvrir. Elles sont consultables sur ${CONDITIONS_URL}.`,
+    );
+  }
+}
+
 export async function ouvrirConfidentialite(): Promise<void> {
   try {
     await WebBrowser.openBrowserAsync(CONFIDENTIALITE_URL);

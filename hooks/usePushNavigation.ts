@@ -71,6 +71,9 @@ export function routeDepuisUrl(url: unknown): Href | null {
   const parametres: [RegExp, (id: string) => Href][] = [
     [/^\/campaigns?\/(\d+)(?:\/etat)?$/, (id) => `/campaign/${id}` as Href],
     [/^\/chat\/(\d+)$/, (id) => `/chat/${id}` as Href],
+    /* Un signalement dans un salon, pour ses modérateurs : l'écran des membres
+       du salon, défilé jusqu'à la section « Signalements à traiter ». */
+    [/^\/chat\/(\d+)\/signalements$/, (id) => `/chat/membres/${id}?section=signalements` as Href],
     [/^\/events?\/(\d+)$/, (id) => `/event/${id}` as Href],
     // Le reçu d'un Jëf : « Jëf encaissé », « Jëf confirmé », « Jëf annulé »…
     [/^\/donations\/(\d+)$/, (id) => `/donation/${id}` as Href],

@@ -208,11 +208,22 @@ export interface Message {
   edited_at?: string | null;
   payload?: JefCard | null;
   reply_preview?: MessageReplyPreview | null;
-  /** Message pas encore confirmé par le serveur — absent de tout ce que l'API rend. */
-  local?: { status: "sending" | "failed"; imageUri?: string | null; attachment?: Attachment | null; clientId?: string; progress?: number };
+  /**
+   * Message pas encore confirmé par le serveur — absent de tout ce que l'API rend.
+   *
+   *   sending   en route ;
+   *   failed    échec réseau ou serveur : « Toucher pour réessayer » ;
+   *   refused   refus définitif du serveur (403, discussion bloquée) : « Non remis »,
+   *             sans réessai — renvoyer à l'identique n'y changerait rien ;
+   *   terms     en attente de l'acceptation des conditions d'utilisation : le
+   *             toucher rouvre la feuille, et le message part après « J'accepte ».
+   */
+  local?: { status: LocalMessageStatus; imageUri?: string | null; attachment?: Attachment | null; clientId?: string; progress?: number };
   /** Renvoyé par l'événement Pusher : l'identifiant de la bulle optimiste d'origine. */
   client_id?: string | null;
 }
+
+export type LocalMessageStatus = "sending" | "failed" | "refused" | "terms";
 
 /** Un fichier local prêt à partir : photo, document ou note vocale. */
 export interface Attachment {

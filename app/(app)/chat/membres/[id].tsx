@@ -14,6 +14,13 @@
  *
  * L'ajout passe par la même recherche que « Nouvelle conversation », avec
  * `pour=salon` : c'est la préférence « invitations aux salons » qui compte.
+ *
+ * ── Bloquer (Apple 1.2, 2026-12-05) ─────────────────────────────────────────
+ *
+ * Toucher un membre propose aussi de le bloquer — à TOUT membre du salon, pas
+ * seulement aux modérateurs. Jamais un administrateur : le serveur le refuse.
+ * Android n'affiche que trois boutons par alerte : quand la modération et le
+ * blocage sont tous deux possibles, la modération passe par un second menu.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -28,10 +35,15 @@ import { Input } from "@/components/ui/Input";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import { SkeletonListRow } from "@/components/ui/Skeleton";
 import { ApiError } from "@/lib/api";
+import { confirmerBlocage, confirmerDeblocage } from "@/lib/blocage";
 import { ContentService } from "@/lib/content.service";
+import { ModerationService } from "@/lib/moderation.service";
+import { SalonReports } from "@/components/chat/SalonReports";
 import { roleLabelLong } from "@/lib/roles";
 import { useAuthStore } from "@/store/auth.store";
+import { useBlocksStore } from "@/store/blocks.store";
 import type { Chat, ChatMember } from "@/types/content.types";
+import type { ChatReport, ChatReportAction } from "@/types/moderation.types";
 import { GUTTER, HIT, Ink, Radius, Space, Surface, Type, UIType, Violet } from "@/theme";
 
 const MIN_QUERY = 2;
@@ -40,7 +52,13 @@ const DEBOUNCE_MS = 350;
 type Etat =
   | { status: "loading" }
   | { status: "failed" }
-  | { status: "ready"; chat: Chat; members: ChatMember[] };
+  | {
+      status: "ready";
+      chat: Chat;
+      members: ChatMember[];
+      /** Signalements ouverts du salon ; `null` quand on n'a pas le droit de les voir. */
+      reports: ChatReport[] | null;
+    };
 
 /** La phrase du serveur (`detail`, ou la première erreur de champ), sinon un repli. */
 function raison(error: unknown, repli: string): string {
@@ -72,13 +90,30 @@ export default function SalonMembersScreen() {
 
   const [etat, setEtat] = useState<Etat>({ status: "loading" });
   const [busy, setBusy] = useState(false);
+  const blockedIds = useBlocksStore((s) => s.ids);
 
+  useEffect(() => {
+    void useBlocksStore.getState().load();
+  }, []);
+
+  /* Les signalements ne sont demandés qu'à qui peut les traiter — modérateurs
+     du salon, coordinateur du Daara, administration. Un refus (403) est
+     silencieux : la section n'apparaît pas, rien d'autre ne change. */
+  const peutVoirSignalements = estAdmin || user?.role === "chef_daara";
   const charger = useCallback(
     () =>
       Promise.all([ContentService.getChatById(chatId), ContentService.getChatMembers(chatId)]).then(
-        ([chat, members]) => ({ status: "ready" as const, chat, members }),
+        async ([chat, members]) => {
+          const reports =
+            chat.can_moderate || peutVoirSignalements
+              ? await ModerationService.getChatReports(chatId)
+                  .then((r) => r.results)
+                  .catch(() => null)
+              : null;
+          return { status: "ready" as const, chat, members, reports };
+        },
       ),
-    [chatId],
+    [chatId, peutVoirSignalements],
   );
 
   useFocusEffect(
@@ -98,6 +133,20 @@ export default function SalonMembersScreen() {
       .then(setEtat)
       .catch(() => setEtat({ status: "failed" }));
   }, [charger]);
+
+  /* Un signalement traité : sa ligne disparaît ; un auteur retiré change la
+     liste des membres, qu'on relit. */
+  const signalementTraite = useCallback(
+    (report: ChatReport, action: ChatReportAction) => {
+      setEtat((e) =>
+        e.status === "ready" && e.reports
+          ? { ...e, reports: e.reports.filter((r) => r.id !== report.id) }
+          : e,
+      );
+      if (action === "remove_from_chat") recharger();
+    },
+    [recharger],
+  );
 
   // ─── Ajouter ──────────────────────────────────────────────────────────
   const [ajoutOuvert, setAjoutOuvert] = useState(false);
@@ -196,33 +245,58 @@ export default function SalonMembersScreen() {
     const titreSalon = !!chat.audience && Object.values(chat.audience).some((v) => v && v.length);
     /* Mêmes règles que `remove_member` côté serveur. */
     const retirable = !(titreSalon && m.par_audience) && (estAdmin || (!m.is_moderator && m.role !== "admin"));
-    const boutons: Parameters<typeof Alert.alert>[2] = [
-      {
+
+    const moderation: NonNullable<Parameters<typeof Alert.alert>[2]> = [];
+    if (chat.can_moderate) {
+      moderation.push({
         text: m.is_moderator ? "Décharger de la modération" : "Nommer modérateur",
         onPress: () =>
           agir(
             () => ContentService.setChatModerator(chatId, m.id, !m.is_moderator),
             "Modération inchangée",
           ),
-      },
-    ];
-    if (retirable) {
-      boutons.push({
-        text: "Retirer du salon",
-        style: "destructive",
-        onPress: () =>
-          Alert.alert(`Retirer ${m.name} ?`, `${m.name} ne recevra plus les messages de « ${chat.display_name} ».`, [
-            { text: "Annuler", style: "cancel" },
-            {
-              text: "Retirer",
-              style: "destructive",
-              onPress: () => agir(() => ContentService.removeChatMember(chatId, m.id), "Retrait impossible"),
-            },
-          ]),
       });
+      if (retirable) {
+        moderation.push({
+          text: "Retirer du salon",
+          style: "destructive",
+          onPress: () =>
+            Alert.alert(`Retirer ${m.name} ?`, `${m.name} ne recevra plus les messages de « ${chat.display_name} ».`, [
+              { text: "Annuler", style: "cancel" },
+              {
+                text: "Retirer",
+                style: "destructive",
+                onPress: () => agir(() => ContentService.removeChatMember(chatId, m.id), "Retrait impossible"),
+              },
+            ]),
+        });
+      }
     }
-    boutons.push({ text: "Annuler", style: "cancel" });
-    Alert.alert(m.name, sousTitre(m, true), boutons);
+
+    /* Bloquer : tout membre, sauf un administrateur (refusé par le serveur). */
+    const bloque = blockedIds.includes(m.id);
+    const blocage =
+      m.role === "admin"
+        ? null
+        : {
+            text: bloque ? "Débloquer" : "Bloquer",
+            onPress: () => (bloque ? confirmerDeblocage(m) : confirmerBlocage(m)),
+          };
+
+    const annuler = { text: "Annuler", style: "cancel" as const };
+    const sousTitreModere = sousTitre(m, true);
+
+    /* Trois boutons au plus sur Android : au-delà, la modération passe par un
+       second menu plutôt que de perdre un geste en silence. */
+    if (blocage && moderation.length > 1) {
+      Alert.alert(m.name, sousTitreModere, [
+        { text: "Gérer dans le salon", onPress: () => Alert.alert(m.name, sousTitreModere, [...moderation, annuler]) },
+        blocage,
+        annuler,
+      ]);
+      return;
+    }
+    Alert.alert(m.name, sousTitreModere, [...moderation, ...(blocage ? [blocage] : []), annuler]);
   };
 
   /* L'administration supprime le salon au lieu de le quitter : c'est elle qui
@@ -305,7 +379,10 @@ export default function SalonMembersScreen() {
     .sort((a, b) => a.name.localeCompare(b.name, "fr"));
 
   const ligne = (m: ChatMember) => {
-    const actionnable = peutModerer && m.id !== userId;
+    /* Un modérateur gère tout membre ; tout le monde peut bloquer un membre
+       qui n'est pas administrateur. */
+    const actionnable = m.id !== userId && (peutModerer || m.role !== "admin");
+    const bloque = blockedIds.includes(m.id);
     return (
       <Pressable
         key={m.id}
@@ -322,7 +399,7 @@ export default function SalonMembersScreen() {
             {m.id === userId ? " (vous)" : ""}
           </Text>
           <Text style={styles.rowMeta} numberOfLines={1}>
-            {sousTitre(m)}
+            {bloque ? `Bloqué · ${sousTitre(m)}` : sousTitre(m)}
           </Text>
         </View>
         {m.is_moderator ? <ShieldCheck size={18} color={Violet[700]} strokeWidth={1.6} /> : null}
@@ -336,6 +413,22 @@ export default function SalonMembersScreen() {
       <ScreenHeader title="Membres du salon" onBack={retour} />
 
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        {/* En tête de l'écran quand il y en a : c'est là qu'arrive la
+            notification d'un signalement (`?section=signalements`), sans
+            défilement à faire. */}
+        {etat.reports && etat.reports.length > 0 ? (
+          <View style={styles.block}>
+            <Text style={styles.sectionTitle}>Signalements à traiter ({etat.reports.length})</Text>
+            <SalonReports
+              chatId={chatId}
+              chatName={chat.display_name}
+              reports={etat.reports}
+              members={members}
+              onResolved={signalementTraite}
+            />
+          </View>
+        ) : null}
+
         <View style={styles.intro}>
           <Text style={styles.salon} numberOfLines={2}>
             {chat.display_name}
@@ -345,6 +438,7 @@ export default function SalonMembersScreen() {
             {titreSalon ? " · ses membres suivent le titre : qui le reçoit y entre, qui le perd en sort." : ""}
           </Text>
           {chat.archived_at ? <Text style={styles.note}>Salon archivé — lecture seule.</Text> : null}
+          {etat.reports && etat.reports.length === 0 ? <Text style={styles.note}>Aucun signalement à traiter.</Text> : null}
         </View>
 
         {peutModerer ? (

@@ -135,3 +135,17 @@ export function formatCountdown(campaign: {
   if (days === 0) return "Aujourd'hui";
   return `J-${days}`;
 }
+
+/** « Il y a 3 h ». Au-delà d'une semaine, la date parle mieux que le compte. */
+export function formatIlYa(iso: string): string {
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) return "";
+  const minutes = Math.round((Date.now() - then) / 60_000);
+  if (minutes < 1) return "À l'instant";
+  if (minutes < 60) return `Il y a ${minutes}${NBSP}min`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `Il y a ${hours}${NBSP}h`;
+  const days = Math.round(hours / 24);
+  if (days < 7) return `Il y a ${days}${NBSP}j`;
+  return new Date(iso).toLocaleDateString("fr-FR");
+}

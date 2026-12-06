@@ -50,7 +50,7 @@ import { Toggle } from "@/components/ui/Toggle";
 import { TitleSelectionModal } from "@/components/profile/TitleSelectionModal";
 import { ApiError } from "@/lib/api";
 import { AuthService } from "@/lib/auth.service";
-import { ouvrirConfidentialite } from "@/lib/legal";
+import { ouvrirConditions, ouvrirConfidentialite } from "@/lib/legal";
 import { ProfileService } from "@/lib/profile.service";
 import { useAuthStore } from "@/store/auth.store";
 import type {
@@ -65,6 +65,7 @@ import {
   Ink,
   Radius,
   Space,
+  Status,
   Surface,
   Type,
   UIType,
@@ -357,6 +358,12 @@ export default function SettingsScreen() {
                 value={prefs.show_online_status}
                 busy={pending === "show_online_status"}
                 onChange={(v) => write("show_online_status", v)}
+              />
+              {/* Exigé par Apple (1.2) : un blocage doit pouvoir se défaire. */}
+              <LinkRow
+                label="Membres bloqués"
+                hint="Ceux dont vous ne voyez plus les messages."
+                onPress={() => router.push("/profile/blocked")}
                 last
               />
             </Group>
@@ -411,6 +418,11 @@ export default function SettingsScreen() {
             onPress={() => router.push("/contact")}
           />
           <LinkRow
+            label="Conditions d'utilisation"
+            hint="Les règles de conduite de la messagerie."
+            onPress={() => void ouvrirConditions()}
+          />
+          <LinkRow
             label="Politique de confidentialité"
             hint="Ce que Yessal Gui fait de vos données."
             onPress={() => void ouvrirConfidentialite()}
@@ -427,6 +439,27 @@ export default function SettingsScreen() {
             Noun Project.
           </Text>
         </Group>
+
+        {/*
+          Exigé par Apple (5.1.1(v)) et Google Play. En bas, à part et en rouge :
+          on ne doit pas y arriver par mégarde, mais on doit la trouver.
+        */}
+        <View style={styles.groupCard}>
+          <Pressable
+            onPress={() => router.push("/profile/delete-account")}
+            accessibilityRole="button"
+            accessibilityLabel="Supprimer mon compte"
+          >
+            <RowShell
+              label="Supprimer mon compte"
+              hint="Définitif. Vos Jëfs restent au registre du Kourel."
+              danger
+              last
+            >
+              <ChevronRight size={18} color={Status.error} strokeWidth={1.5} />
+            </RowShell>
+          </Pressable>
+        </View>
       </ScrollView>
 
       <TitleSelectionModal
@@ -456,14 +489,16 @@ interface RowShellProps {
   hint?: string;
   disabled?: boolean;
   last?: boolean;
+  /** Libellé en rouge d'erreur — réservé au geste irréversible. */
+  danger?: boolean;
   children: React.ReactNode;
 }
 
-function RowShell({ label, hint, disabled, last, children }: RowShellProps) {
+function RowShell({ label, hint, disabled, last, danger, children }: RowShellProps) {
   return (
     <View style={[styles.row, !last && styles.rowDivided, disabled && styles.rowDim]}>
       <View style={styles.rowText}>
-        <Text style={styles.rowLabel}>{label}</Text>
+        <Text style={[styles.rowLabel, danger && styles.rowLabelDanger]}>{label}</Text>
         {hint ? <Text style={styles.rowHint}>{hint}</Text> : null}
       </View>
       {children}
@@ -616,6 +651,7 @@ const styles = StyleSheet.create({
   rowDim: { opacity: 0.45 },
   rowText: { flex: 1, gap: 2 },
   rowLabel: { ...UIType.personName, color: Ink[900] },
+  rowLabelDanger: { color: Status.error },
   rowHint: { ...Type.label, color: Ink[500] },
   rowValue: { ...UIType.chipLabel, color: Violet[700] },
 

@@ -47,9 +47,10 @@ import {
   View,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChevronLeft, Search, Send, Users } from "lucide-react-native";
 
+import { TermsSheet } from "@/components/chat/TermsSheet";
 import { Avatar } from "@/components/ui/Avatar";
 import { Button, IconButton } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -156,6 +157,10 @@ export default function NewChatScreen() {
   const [groupName, setGroupName] = useState("");
   const [groupMode, setGroupMode] = useState<GroupInviteMode>("daara_all");
   const [creatingGroup, setCreatingGroup] = useState(false);
+  /* Salon refusé faute de conditions acceptées : la feuille s'ouvre, et la
+     création repart à l'acceptation, nom et mode conservés. */
+  const [conditionsOuvertes, setConditionsOuvertes] = useState(false);
+  const insets = useSafeAreaInsets();
 
   useEffect(() => {
     let active = true;
@@ -283,6 +288,13 @@ export default function NewChatScreen() {
       Alert.alert("Nom manquant", "Donnez un nom au salon pour que les membres le reconnaissent.");
       return;
     }
+    /* Conditions jamais acceptées : la feuille d'abord, la création après
+       « J'accepte ». Lu dans le store : juste après l'acceptation, la
+       fermeture de ce rendu ne la connaît pas encore. */
+    if (!useAuthStore.getState().user?.terms_accepted_at) {
+      setConditionsOuvertes(true);
+      return;
+    }
     setCreatingGroup(true);
     try {
       const chat = await ContentService.createGroupChat({
@@ -292,8 +304,12 @@ export default function NewChatScreen() {
       });
       router.replace(`/chat/${chat.id}`);
     } catch (error) {
-      Alert.alert("Salon non créé", refusLisible(error));
       setCreatingGroup(false);
+      if (error instanceof ApiError && error.status === 403 && error.code === "terms_required") {
+        setConditionsOuvertes(true);
+        return;
+      }
+      Alert.alert("Salon non créé", refusLisible(error));
     }
   }, [groupName, groupMode, router, daaraId]);
 
@@ -431,6 +447,16 @@ export default function NewChatScreen() {
           </View>
         ) : null}
       </ScrollView>
+
+      <TermsSheet
+        visible={conditionsOuvertes}
+        bottomInset={insets.bottom}
+        onAccepted={() => {
+          setConditionsOuvertes(false);
+          void createGroup();
+        }}
+        onLater={() => setConditionsOuvertes(false)}
+      />
     </SafeAreaView>
   );
 }

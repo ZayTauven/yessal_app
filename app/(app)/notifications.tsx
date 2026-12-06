@@ -49,6 +49,7 @@ import { EmptyState, ErrorState } from "@/components/ui/EmptyState";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import { SkeletonListRow } from "@/components/ui/Skeleton";
 import { ContentService } from "@/lib/content.service";
+import { formatIlYa } from "@/lib/format";
 import { routeDepuisUrl } from "@/hooks/usePushNavigation";
 import type { AppNotification } from "@/types/content.types";
 import {
@@ -65,19 +66,8 @@ import {
   continuous,
 } from "@/theme";
 
-/** « Il y a 3 h ». Au-delà d'une semaine, la date parle mieux que le compte. */
-function relativeTime(iso: string): string {
-  const then = new Date(iso).getTime();
-  if (Number.isNaN(then)) return "";
-  const minutes = Math.round((Date.now() - then) / 60_000);
-  if (minutes < 1) return "À l'instant";
-  if (minutes < 60) return `Il y a ${minutes} min`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return `Il y a ${hours} h`;
-  const days = Math.round(hours / 24);
-  if (days < 7) return `Il y a ${days} j`;
-  return new Date(iso).toLocaleDateString("fr-FR");
-}
+/* « Il y a 3 h » — déplacé dans `lib/format.ts`, partagé avec les signalements de salon. */
+const relativeTime = formatIlYa;
 
 interface State {
   status: "loading" | "ready" | "failed";

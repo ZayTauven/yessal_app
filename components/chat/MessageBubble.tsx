@@ -65,6 +65,8 @@ interface MessageBubbleProps {
   onToggleReaction?: (message: Message, emoji: string) => void;
   onOpenImage?: (message: Message) => void;
   onRetry?: (message: Message) => void;
+  /** Bulle en attente des conditions d'utilisation : le toucher rouvre leur feuille. */
+  onOpenTerms?: (message: Message) => void;
 }
 
 export function MessageBubble({
@@ -77,6 +79,7 @@ export function MessageBubble({
   onToggleReaction,
   onOpenImage,
   onRetry,
+  onOpenTerms,
 }: MessageBubbleProps) {
   const author = message.sender;
   /* Le nom n'a de sens que sur ce que l'on REÇOIT, et seulement en groupe. */
@@ -195,7 +198,7 @@ export function MessageBubble({
                   name={message.file_name ?? message.local?.attachment?.name}
                   size={message.file_size ?? message.local?.attachment?.size}
                   mine={mine}
-                  failed={message.local?.status === "failed"}
+                  failed={!!message.local && message.local.status !== "sending"}
                 />
               ) : null}
             </>
@@ -209,7 +212,7 @@ export function MessageBubble({
             {mine && !message.is_deleted ? (
               message.local?.status === "sending" ? (
                 <ActivityIndicator size={10} color={Violet[700]} />
-              ) : message.local?.status === "failed" ? null : seen ? (
+              ) : message.local ? null : seen ? (
                 <CheckCheck size={13} color={Violet[900]} strokeWidth={2} accessibilityLabel="Lu" />
               ) : (
                 <Check size={13} color={Violet[700]} strokeWidth={2} accessibilityLabel="Envoyé" />
@@ -227,6 +230,22 @@ export function MessageBubble({
           >
             <AlertCircle size={13} color={Status.error} strokeWidth={1.8} />
             <Text style={styles.failedLabel}>Non envoyé · Toucher pour réessayer</Text>
+          </Pressable>
+        ) : message.local?.status === "refused" ? (
+          /* Refus définitif du serveur (discussion bloquée) : pas de réessai,
+             la raison a été dite une fois, en alerte. */
+          <View style={styles.failed}>
+            <AlertCircle size={13} color={Status.error} strokeWidth={1.8} />
+            <Text style={styles.failedLabel}>Non remis</Text>
+          </View>
+        ) : message.local?.status === "terms" ? (
+          <Pressable
+            onPress={() => onOpenTerms?.(message)}
+            hitSlop={Space.sm}
+            style={styles.failed}
+            accessibilityRole="button"
+          >
+            <Text style={styles.termsLabel}>En attente de votre accord · Toucher pour accepter</Text>
           </Pressable>
         ) : null}
 
@@ -446,6 +465,7 @@ const styles = StyleSheet.create({
 
   failed: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: Space.xs },
   failedLabel: { ...Type.micro, color: Status.error, fontFamily: Font.semibold },
+  termsLabel: { ...Type.micro, color: Violet[700], fontFamily: Font.semibold },
 
   reactions: { flexDirection: "row", flexWrap: "wrap", gap: 4, marginTop: -2, paddingHorizontal: Space.sm },
   reactionsMine: { justifyContent: "flex-end" },

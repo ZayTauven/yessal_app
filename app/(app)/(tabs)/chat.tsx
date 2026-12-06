@@ -54,6 +54,7 @@ import { TAB_BAR_SPACE } from "@/components/navigation/TabBar";
 import { ContentService } from "@/lib/content.service";
 import { listen, onReconnect } from "@/lib/realtime";
 import { useAuthStore } from "@/store/auth.store";
+import { useBlocksStore } from "@/store/blocks.store";
 import { useUiStore } from "@/store/ui.store";
 import type { Chat, ChatInvitation, ChatLastMessage } from "@/types/content.types";
 import { Border, Font, GUTTER, HIT, Ink, Space, Surface, Type, UIType, Violet } from "@/theme";
@@ -141,6 +142,12 @@ export default function MessagesScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [answering, setAnswering] = useState<number | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
+
+  /* Les membres bloqués : chargés dès l'ouverture de la messagerie, pour que
+     chaque fil ouvert ensuite filtre le temps réel sans attendre. */
+  useEffect(() => {
+    if (userId) void useBlocksStore.getState().load();
+  }, [userId]);
 
   useEffect(() => {
     let active = true;

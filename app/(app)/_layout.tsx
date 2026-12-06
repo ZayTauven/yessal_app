@@ -159,6 +159,8 @@ export default function AppLayout() {
         <Stack.Screen name="profile/password" />
         <Stack.Screen name="profile/settings" />
         <Stack.Screen name="profile/tutelle" />
+        <Stack.Screen name="profile/delete-account" />
+        <Stack.Screen name="profile/blocked" />
       </Stack>
 
       <Sidebar activeRoute={pathname} />

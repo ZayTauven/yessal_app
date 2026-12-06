@@ -70,6 +70,8 @@ interface ComposerProps {
   currentUserId?: number;
   /** Canal où l'on n'est pas auteur : un bandeau remplace le champ. */
   readOnlyNote?: string | null;
+  /** Un geste à côté du bandeau — « Débloquer » dans une discussion bloquée. */
+  readOnlyAction?: { label: string; onPress: () => void } | null;
 }
 
 function kindOf(mime: string): Attachment["kind"] {
@@ -97,6 +99,7 @@ export function Composer({
   members = [],
   currentUserId,
   readOnlyNote = null,
+  readOnlyAction = null,
 }: ComposerProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [caret, setCaret] = useState(0);
@@ -120,6 +123,17 @@ export function Composer({
       <View style={[styles.readOnly, { paddingBottom: Math.max(bottomInset, Space.lg) }]}>
         <Lock size={15} color={Ink[500]} strokeWidth={1.8} />
         <Text style={styles.readOnlyText}>{readOnlyNote}</Text>
+        {readOnlyAction ? (
+          <Pressable
+            onPress={readOnlyAction.onPress}
+            accessibilityRole="button"
+            accessibilityLabel={readOnlyAction.label}
+            hitSlop={Space.sm}
+            style={styles.readOnlyAction}
+          >
+            <Text style={styles.readOnlyActionLabel}>{readOnlyAction.label}</Text>
+          </Pressable>
+        ) : null}
       </View>
     );
   }
@@ -464,6 +478,8 @@ const styles = StyleSheet.create({
     borderTopColor: Border.hairline,
   },
   readOnlyText: { ...Type.label, color: Ink[500], textAlign: "center", flexShrink: 1 },
+  readOnlyAction: { minHeight: 44, justifyContent: "center", paddingHorizontal: Space.sm },
+  readOnlyActionLabel: { ...Type.label, fontFamily: Font.semibold, color: Violet[700] },
   bar: { flexDirection: "row", alignItems: "flex-end", gap: 10 },
   banner: {
     flexDirection: "row",

@@ -42,3 +42,38 @@ export interface MessagingPreferences {
  * refus, pas le supposer impossible.
  */
 export type MessagingPreferencesPatch = Partial<MessagingPreferences>;
+
+/**
+ * `GET /profile/delete/` — ce que la suppression du compte emporterait.
+ *
+ * La « suppression » est une ANONYMISATION côté serveur : l'identité, les
+ * pièces et les proches sont effacés, mais les Jëfs restent au registre du
+ * Kourel sous « Membre supprimé ». Ces chiffres servent à le dire AVANT, en
+ * nombres réels, et non en phrase générale.
+ *
+ * Contrat écrit en même temps que la vue Django (2026-12-05) : à revérifier
+ * contre `accounts/` une fois la vue livrée.
+ */
+export interface AccountDeletionPreview {
+  /** Faux quand le serveur refuse — dernier administrateur, par exemple. */
+  can_delete: boolean;
+  /** La raison du refus, déjà rédigée pour le membre. `null` si `can_delete`. */
+  blocking_reason: string | null;
+  /** Nombre de Jëfs qui restent au registre sous « Membre supprimé ». */
+  jefs_count: number;
+  /** Leur total, entier, en FCFA. */
+  jefs_total: number;
+  /** Libellés lisibles des rôles qui disparaissent avec le compte. */
+  roles_lost: string[];
+  /** Nombre de proches enregistrés (tutelles) qui seront effacés. */
+  tutelles_count: number;
+  /** Demandes de collecte en espèces encore ouvertes : annulées par la suppression. */
+  cash_requests_count: number;
+  /** Bordereaux de remise signés (apportés ou comptés) : le nom y reste. */
+  deposits_signed_count: number;
+}
+
+/** `POST /profile/delete/` en 200. Les jetons sont révoqués dans la foulée. */
+export interface AccountDeletionResult {
+  detail: string;
+}

@@ -74,9 +74,24 @@ export default function RepartitionScreen() {
     }
   }, [periode]);
 
+  /* Même chargement que `load`, mais l'état n'est posé qu'après la réponse
+     (`react-hooks/set-state-in-effect`). La réponse d'un onglet quitté entre
+     temps est ignorée — l'écran la masquait déjà (`data.by === par`). */
   useEffect(() => {
-    load(par);
-  }, [load, par]);
+    let actif = true;
+    SuiviService.getRepartition(par, periode)
+      .then((next) => {
+        if (!actif) return;
+        setData(next);
+        setFailed(false);
+      })
+      .catch(() => {
+        if (actif) setFailed(true);
+      });
+    return () => {
+      actif = false;
+    };
+  }, [par, periode]);
 
   const choisir = (p: RepartitionPar) => {
     if (p === par) return;

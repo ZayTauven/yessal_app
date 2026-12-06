@@ -8,7 +8,8 @@ export type UserRole =
   /** Sangue Bi, la guide du Kourel : voit tout, annonce, ne modifie rien. */
   | "guide";
 
-export type UserStatus = "pending" | "active" | "inactive" | "blocked";
+/** `deleted` : compte anonymisé à la demande du membre (« Supprimer mon compte »). */
+export type UserStatus = "pending" | "active" | "inactive" | "blocked" | "deleted";
 
 export interface LDDOption {
   id: number;
@@ -207,6 +208,12 @@ export interface User {
    * la règle : `app/(app)/bienvenue.tsx` le lit, ne le recalcule pas.
    */
   onboarding?: OnboardingStep[];
+  /**
+   * Date d'acceptation des conditions d'utilisation, `null` si jamais
+   * acceptées. Sans elles, le serveur refuse d'envoyer un message ou de créer
+   * un salon (403 `code: "terms_required"`).
+   */
+  terms_accepted_at?: string | null;
 }
 
 export type OnboardingStep = "daara" | "fiche" | "mot_de_passe";
@@ -235,6 +242,8 @@ export interface RegisterPayload {
   last_name: string;
   phone?: string;
   daara_id: number;
+  /** Case « J'accepte les conditions d'utilisation », obligatoire à l'écran. */
+  accept_terms?: boolean;
 }
 
 export interface RegisterResponse {

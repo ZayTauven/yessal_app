@@ -8,6 +8,9 @@
  *   secondary  fond gris de bouton, libellé encre
  *   outline    fond blanc, filet à 16 %, libellé violet-900
  *   ghost      sans fond, libellé violet-700
+ *   danger     fond rouge d'erreur, libellé blanc — 7,0:1, AA. Réservé aux
+ *              gestes irréversibles (la suppression du compte) : un bouton
+ *              violet ne dit pas qu'on ne pourra pas revenir en arrière.
  *   désactivé  fond violet-100, libellé violet-300
  *
  * Pressé : opacité 0,72, SANS mise à l'échelle. Un bouton qui rétrécit sous le
@@ -33,9 +36,9 @@ import Animated, {
   withRepeat,
   withTiming,
 } from "react-native-reanimated";
-import { Border, HIT, Ink, Radius, Space, Surface, UIType, Violet } from "@/theme";
+import { Border, HIT, Ink, Radius, Space, Status, Surface, UIType, Violet } from "@/theme";
 
-export type ButtonVariant = "primary" | "secondary" | "outline" | "ghost";
+export type ButtonVariant = "primary" | "secondary" | "outline" | "ghost" | "danger";
 export type ButtonSize = "lg" | "md";
 
 interface ButtonProps {
@@ -226,6 +229,10 @@ const TONES: Record<ButtonVariant, Tone> = {
     container: { backgroundColor: "transparent" },
     label: { color: Violet[700] },
   },
+  danger: {
+    container: { backgroundColor: Status.error },
+    label: { color: Surface.default },
+  },
 };
 
 /**
@@ -252,6 +259,10 @@ const DISABLED: Record<ButtonVariant, Tone> = {
   },
   ghost: {
     container: { backgroundColor: "transparent" },
+    label: { color: Ink[300] },
+  },
+  danger: {
+    container: { backgroundColor: Surface.btn },
     label: { color: Ink[300] },
   },
 };

@@ -14,9 +14,12 @@
     "scheme": "yessalgui",
     "userInterfaceStyle": "light",
     "ios": {
-      "supportsTablet": true,
+      "supportsTablet": false,
       "bundleIdentifier": "com.yessalgui.app",
-      "googleServicesFile": "./GoogleService-Info.plist"
+      "googleServicesFile": "./GoogleService-Info.plist",
+      "config": {
+        "usesNonExemptEncryption": false
+      }
     },
     "android": {
       "package": "com.yessalgui.app",
@@ -27,7 +30,8 @@
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW"]
     },
     "web": {
       "output": "static",
@@ -63,6 +67,15 @@
       [
         "expo-audio",
         {
+          "microphonePermission": "Yessal Gui utilise le micro pour enregistrer vos notes vocales dans la messagerie.",
+          "enableBackgroundPlayback": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Yessal Gui ouvre vos photos et vidéos pour que vous choisissiez celles à envoyer dans la messagerie, votre photo de profil ou une pièce à joindre à votre profil.",
+          "cameraPermission": "Yessal Gui utilise l'appareil photo pour photographier votre pièce d'identité lors de la vérification de votre compte.",
           "microphonePermission": "Yessal Gui utilise le micro pour enregistrer vos notes vocales dans la messagerie."
         }
       ],

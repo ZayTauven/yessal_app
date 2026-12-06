@@ -1,8 +1,16 @@
 import Constants from "expo-constants";
 
+/** L'API en service, en HTTPS : seul repli possible hors développement. */
+const API_EN_SERVICE = "https://api-yessal.kasigroupe.tech/api";
+
 function getDefaultApiUrl() {
   const envUrl = process.env.EXPO_PUBLIC_API_URL;
   if (envUrl) return envUrl.replace(/\/+$/, "");
+
+  /* Les replis vers le Metro local (http://<ip>:8000, localhost) ne servent
+     qu'en développement : un build de store sans variable doit parler à l'API
+     en service, jamais à une adresse locale en clair (relecteurs des stores). */
+  if (!__DEV__) return API_EN_SERVICE;
 
   const hostUri = Constants.expoConfig?.hostUri;
   if (hostUri) {

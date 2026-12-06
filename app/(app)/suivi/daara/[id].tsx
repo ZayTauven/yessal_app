@@ -46,9 +46,25 @@ export default function SuiviDaaraScreen() {
     }
   }, [id, periode]);
 
+  /* Le chargement initial passe par la promesse et non par `load()` : l'état
+     n'est posé qu'après la réponse, jamais pendant l'effet
+     (`react-hooks/set-state-in-effect`). `load` reste pour le rafraîchissement
+     et le réessai. Une réponse arrivée après un changement d'écran est ignorée. */
   useEffect(() => {
-    load();
-  }, [load]);
+    let actif = true;
+    SuiviService.getDaara(id, periode)
+      .then((next) => {
+        if (!actif) return;
+        setData(next);
+        setFailed(false);
+      })
+      .catch(() => {
+        if (actif) setFailed(true);
+      });
+    return () => {
+      actif = false;
+    };
+  }, [id, periode]);
 
   const membres = data ? (tous ? data.members : data.members.filter((m) => m.amount > 0)) : [];
   const chef = data?.coordinator;

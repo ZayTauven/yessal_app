@@ -18,6 +18,12 @@
  * — **Le « Vu »** du tête-à-tête : la double coche, quand l'autre a ouvert le fil.
  * — **L'appui long** sur une bulle : réagir, répondre, copier, supprimer.
  * — **Les photos** : le « + » du composeur, et la vignette dans le fil.
+ * — **Signaler, bloquer, accepter les conditions** (Apple 1.2, 2026-12-05) :
+ *   « Signaler » dans l'appui long sur le message d'un autre ; « Bloquer » dans
+ *   le menu ⋮ d'un tête-à-tête ; un `new-message` d'un membre bloqué est
+ *   ignoré (le serveur ne filtre pas le temps réel) ; un envoi refusé en 403
+ *   `terms_required` ouvre la feuille des conditions, et le message en attente
+ *   repart dès l'acceptation.
  * — **La sourdine**, enfin pilotable : `is_muted` est désormais servi par
  *   `ChatSerializer`, l'interrupteur peut donc afficher son propre état.
  * — **Une liste inversée** (`FlatList inverted`) au lieu d'un `ScrollView`
@@ -57,7 +63,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { Image as ExpoImage } from "expo-image";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
-import { Bell, BellOff, ChevronLeft, Eye, Pin, PinOff, SmilePlus, Trash2, X } from "lucide-react-native";
+import { Bell, BellOff, ChevronLeft, Eye, MoreVertical, Pin, PinOff, SmilePlus, X } from "lucide-react-native";
 
 import { ChannelGlyph } from "@/components/chat/ChannelIcon";
 
@@ -65,10 +71,13 @@ import { Composer } from "@/components/chat/Composer";
 import { AudioBubble, JefCardView } from "@/components/chat/JefCard";
 import { JefReceipt } from "@/components/chat/JefReceipt";
 import { MessageActions } from "@/components/chat/MessageActions";
+import { ReportSheet } from "@/components/chat/ReportSheet";
+import { TermsSheet } from "@/components/chat/TermsSheet";
 import { LienYoutube } from "@/components/chat/LienYoutube";
 import { Attachment as DocumentAttachment, DayDivider, MessageBubble, SystemNote, texteRiche } from "@/components/chat/MessageBubble";
 import { extraireYoutube } from "@/lib/liens";
-import { messageApi } from "@/lib/api";
+import { ApiError, messageApi } from "@/lib/api";
+import { confirmerBlocage, confirmerDeblocage, prenom } from "@/lib/blocage";
 import { VideoBubble } from "@/components/chat/VideoBubble";
 import { libererApresEnvoi } from "@/lib/video";
 import { PinnedAnnouncement, pickPinned } from "@/components/chat/PinnedAnnouncement";
@@ -78,11 +87,21 @@ import { ErrorState } from "@/components/ui/EmptyState";
 import { IconButton } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { ContentService, normalizeIncomingMessage } from "@/lib/content.service";
-import { formatNumber } from "@/lib/format";
+import { formatNumber, NBSP } from "@/lib/format";
+import { ModerationService } from "@/lib/moderation.service";
 import { setChatOuvert } from "@/lib/push.service";
 import { listen, onReconnect, whisper } from "@/lib/realtime";
 import { useAuthStore } from "@/store/auth.store";
-import type { Announcement, Attachment, Chat, ChatMember, Message, MessageReaction } from "@/types/content.types";
+import { estBloque, useBlocksStore } from "@/store/blocks.store";
+import type {
+  Announcement,
+  Attachment,
+  Chat,
+  ChatMember,
+  LocalMessageStatus,
+  Message,
+  MessageReaction,
+} from "@/types/content.types";
 import type { Donation } from "@/types/donation.types";
 import {
   Border,
@@ -251,6 +270,18 @@ export default function ConversationScreen() {
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [typing, setTyping] = useState<Record<number, { name: string; at: number }>>({});
   const lastTypingSent = useRef(0);
+  /** Le message en cours de signalement. */
+  const [reporting, setReporting] = useState<Message | null>(null);
+  /* La feuille des conditions d'utilisation. Les messages qui les attendent
+     sont dans le fil, au statut local `terms` : ils partent à l'acceptation. */
+  const [conditionsOuvertes, setConditionsOuvertes] = useState(false);
+  const blockedIds = useBlocksStore((s) => s.ids);
+
+  /* La liste des bloqués, relue à l'ouverture de chaque fil : c'est elle qui
+     filtre le temps réel et ferme le compositeur d'un tête-à-tête bloqué. */
+  useEffect(() => {
+    void useBlocksStore.getState().load();
+  }, []);
 
   useEffect(() => {
     if (!chatId) return;
@@ -303,6 +334,9 @@ export default function ConversationScreen() {
     const offChat = listen(`private-chat.${chatId}`, {
       "new-message": ((raw: unknown) => {
         const incoming = normalizeIncomingMessage(raw);
+        /* Le serveur retire des listes les messages des membres bloqués, mais
+           pas du temps réel : on l'ignore ici. `getState()`, toujours à jour. */
+        if (incoming.sender?.id !== userId && estBloque(incoming.sender?.id)) return;
         setState((previous) => {
           if (previous.messages.some((m) => m.id === incoming.id)) return previous;
           /* Mon propre message peut arriver ici avant la réponse HTTP : il
@@ -401,7 +435,7 @@ export default function ConversationScreen() {
 
     const offPresence = listen(`presence-chat.${chatId}`, {
       "client-typing": ((data: { user_id: number; name: string; typing: boolean }) => {
-        if (data.user_id === userId) return;
+        if (data.user_id === userId || estBloque(data.user_id)) return;
         setTyping((t) => {
           const next = { ...t };
           if (data.typing) next[data.user_id] = { name: data.name, at: Date.now() };
@@ -468,6 +502,31 @@ export default function ConversationScreen() {
   );
   /* Retirer le message d'un autre : l'administration, et les modérateurs d'un
      salon qui n'est pas archivé. */
+  /*
+    Les signalements ouverts du salon, pour qui peut les traiter (modérateurs,
+    coordinateur du Daara, administration — décision du Kourel, Q4). Relus à
+    chaque retour sur le fil : on revient typiquement de l'écran où on les a
+    traités. Un refus (403) est silencieux.
+  */
+  const [reportCount, setReportCount] = useState(0);
+  const peutVoirSignalements = Boolean(
+    isGroup && (chat?.can_moderate || user?.role === "admin" || user?.role === "chef_daara"),
+  );
+  useFocusEffect(
+    useCallback(() => {
+      if (!chatId || !peutVoirSignalements) return;
+      let active = true;
+      ModerationService.getChatReports(chatId)
+        .then((r) => {
+          if (active) setReportCount(r.results.length);
+        })
+        .catch(() => undefined);
+      return () => {
+        active = false;
+      };
+    }, [chatId, peutVoirSignalements]),
+  );
+
   const canDeleteAny =
     user?.role === "admin" || Boolean(isGroup && chat?.can_moderate && !chat?.archived_at);
 
@@ -558,10 +617,32 @@ export default function ConversationScreen() {
       }));
       libererApresEnvoi(local.local?.attachment);
     } catch (erreur) {
+      /* Filet : conditions pas encore acceptées alors que le profil les
+         croyait acceptées. La bulle attend (texte et pièce intacts), la
+         feuille s'ouvre, le message repart à l'acceptation. */
+      if (erreur instanceof ApiError && erreur.status === 403 && erreur.code === "terms_required") {
+        marquer(local.id, "terms");
+        setConditionsOuvertes(true);
+        return;
+      }
+      /* Tout autre 403 est un refus DÉFINITIF (discussion bloquée, dans un
+         sens ou dans l'autre) : « Non remis », sans réessai — renvoyer à
+         l'identique retomberait sur le même refus. La phrase du serveur est
+         dite une fois. */
+      if (erreur instanceof ApiError && erreur.status === 403) {
+        marquer(local.id, "refused");
+        Alert.alert("Message non remis", messageApi(erreur, "Ce message n'a pas pu être remis."));
+        return;
+      }
       /* Le « Réessayer » de la bulle ne servira à rien si le serveur refuse le
          fichier : autant le dire tout de suite. Un format refusé n'affichait
          jusqu'ici qu'une bulle en échec, sans la raison. */
       const piece = local.local?.attachment;
+      if (!piece && erreur instanceof ApiError && erreur.status >= 400 && erreur.status < 500 && erreur.status !== 401) {
+        /* Un refus du serveur (discussion bloquée, quota…) : sa phrase, telle
+           quelle. Réessayer à l'identique n'y changerait rien. */
+        Alert.alert("Message non envoyé", messageApi(erreur, "Le serveur a refusé ce message."));
+      }
       if (piece) {
         const video = piece.kind === "video";
         Alert.alert(
@@ -569,13 +650,16 @@ export default function ConversationScreen() {
           messageApi(erreur, video ? "L'envoi de la vidéo a échoué. Réessayez." : "L'envoi du fichier a échoué. Réessayez."),
         );
       }
-      setState((previous) => ({
-        ...previous,
-        messages: previous.messages.map((m) =>
-          m.id === local.id ? { ...m, local: { ...m.local, status: "failed" } } : m,
-        ),
-      }));
+      marquer(local.id, "failed");
     }
+  }
+
+  /** Pose le statut local d'une bulle pas encore confirmée. */
+  function marquer(id: number, status: LocalMessageStatus) {
+    setState((previous) => ({
+      ...previous,
+      messages: previous.messages.map((m) => (m.id === id ? { ...m, local: { ...m.local, status } } : m)),
+    }));
   }
 
   async function saveEdit() {
@@ -602,6 +686,14 @@ export default function ConversationScreen() {
     if (!chatId || !userId || (!body && !file)) return;
     lastTypingSent.current = 0;
     whisper(`presence-chat.${chatId}`, "client-typing", { user_id: userId, name: "", typing: false });
+
+    /*
+      Conditions d'utilisation jamais acceptées : on ne téléverse RIEN. La
+      bulle attend dans le fil (statut `terms`), la feuille s'ouvre, et le
+      message part après « J'accepte ». Lu dans le store et non dans `user` :
+      juste après l'acceptation, ce rendu-ci ne la connaît pas encore.
+    */
+    const enAttente = !useAuthStore.getState().user?.terms_accepted_at;
 
     /*
       La bulle part dans le fil AVANT la réponse du serveur, marquée « en
@@ -634,7 +726,7 @@ export default function ConversationScreen() {
       reactions: [],
       sent_at: new Date().toISOString(),
       local: {
-        status: "sending",
+        status: enAttente ? "terms" : "sending",
         imageUri: file?.kind === "image" ? file.uri : null,
         attachment: file,
         clientId: `mob-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -642,6 +734,10 @@ export default function ConversationScreen() {
     };
     setState((previous) => ({ ...previous, messages: [...previous.messages, local] }));
     setReplyingTo(null);
+    if (enAttente) {
+      setConditionsOuvertes(true);
+      return;
+    }
     deliver(local);
   }
 
@@ -754,6 +850,77 @@ export default function ConversationScreen() {
     );
   }
 
+  /** L'interlocuteur d'un tête-à-tête — c'est lui qu'on bloque. */
+  const peer = chat?.chat_type === "direct" ? (members.find((m) => m.id !== userId) ?? null) : null;
+  const peerBlocked = !!peer && blockedIds.includes(peer.id);
+
+  /* Le menu ⋮ d'un tête-à-tête. L'administration ne se bloque pas (le serveur
+     refuse) : le geste n'est pas proposé. */
+  function openDirectOptions() {
+    if (!chat) return;
+    const boutons: Parameters<typeof Alert.alert>[2] = [];
+    const blocable = !!peer && peer.role !== "admin";
+    if (peer && blocable) {
+      boutons.push(
+        peerBlocked
+          ? { text: "Débloquer", onPress: () => confirmerDeblocage(peer, reload) }
+          : { text: "Bloquer", onPress: () => confirmerBlocage(peer, reload) },
+      );
+    }
+    boutons.push({ text: "Supprimer chez moi", style: "destructive", onPress: handleClear });
+    boutons.push({ text: "Annuler", style: "cancel" });
+    /* Une ligne par geste : « supprimer » seul faisait croire à un effacement
+       chez les deux, « bloquer » seul ne disait pas ce qu'on y gagne. */
+    const corps = [
+      blocable && !peerBlocked ? `Bloquer${NBSP}: vous ne verrez plus ses messages.` : null,
+      `Supprimer chez moi${NBSP}: efface la discussion de votre téléphone seulement.`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+    Alert.alert(chat.display_name, corps, boutons);
+  }
+
+  /* Signaler : les messages des autres, ni système, ni cartes de Jëf, ni
+     supprimés, ni encore en cours d'envoi — mêmes règles que le serveur. */
+  const canReport = (m: Message | null) =>
+    !!m &&
+    !!m.sender &&
+    m.sender.id !== userId &&
+    m.message_type !== "system" &&
+    m.message_type !== "card" &&
+    !m.is_deleted &&
+    !m.local &&
+    m.id > 0;
+
+  function openReport(message: Message) {
+    /* Sur iOS, une modale ouverte pendant que la précédente se ferme ne
+       paraît pas : on laisse la feuille d'actions finir de partir. */
+    setTimeout(() => setReporting(message), Platform.OS === "ios" ? 350 : 0);
+  }
+
+  const reportedId = reporting?.sender?.id ?? null;
+  const reportedRole = reporting?.sender?.role ?? members.find((m) => m.id === reportedId)?.role ?? null;
+  const canBlockReported = reportedId !== null && reportedRole !== "admin" && !blockedIds.includes(reportedId);
+
+  /* « Bloquer <prénom> » dans l'appui long : messages d'autrui, ni système ni
+     carte, jamais un administrateur, jamais un membre déjà bloqué. */
+  const actingSenderId = acting?.sender?.id ?? null;
+  const actingRole = acting?.sender?.role ?? members.find((m) => m.id === actingSenderId)?.role ?? null;
+  const canBlockActing =
+    !!acting &&
+    actingSenderId !== null &&
+    actingSenderId !== userId &&
+    acting.message_type !== "system" &&
+    acting.message_type !== "card" &&
+    actingRole !== "admin" &&
+    !blockedIds.includes(actingSenderId);
+
+  /* « J'accepte » : tout ce qui attendait part, dans l'ordre du fil. */
+  function accepterConditions() {
+    setConditionsOuvertes(false);
+    for (const m of messages) if (m.local?.status === "terms") handleRetry(m);
+  }
+
   function openActions(message: Message) {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
     setActing(message);
@@ -774,6 +941,19 @@ export default function ConversationScreen() {
 
   const typingNames = Object.values(typing).map((t) => t.name);
 
+  /* Le bandeau qui remplace le compositeur quand on ne peut pas écrire. */
+  const readOnlyNote = peerBlocked
+    ? `Vous avez bloqué ce membre${NBSP}: ses messages sont masqués.`
+    : chat?.archived_at
+      ? "Ce fil est archivé : on peut le relire, plus y écrire."
+      : isChannel && chat && !chat.can_post
+        ? chat.channel_kind === "jefs"
+          ? "Dans ce canal, on réagit — on ne répond pas."
+          : chat.channel_kind === "guide"
+            ? "Seul Sangue Bi publie ici. Appui long pour réagir."
+            : "Seuls les auteurs du canal publient ici. Appui long pour réagir."
+        : null;
+
   return (
     <KeyboardAvoidingView style={styles.screen} behavior="padding">
       <ConversationHeader
@@ -785,8 +965,9 @@ export default function ConversationScreen() {
         typingNames={typingNames}
         onBack={() => (router.canGoBack() ? router.back() : router.replace("/chat"))}
         onToggleMute={handleToggleMute}
-        onClear={handleClear}
+        onOptions={openDirectOptions}
         onOpenMembers={() => router.push(`/chat/membres/${chatId}`)}
+        reportCount={peutVoirSignalements ? reportCount : 0}
       />
 
       {isGroup && pinned ? (
@@ -844,10 +1025,14 @@ export default function ConversationScreen() {
             loadingOlder ? <ActivityIndicator color={Violet[500]} style={styles.older} /> : undefined
           }
           ListEmptyComponent={
+            /* Compositeur fermé (membre bloqué, fil archivé, canal) : pas
+               d'invitation à écrire un premier message qu'on ne peut pas écrire. */
             <Text style={[styles.silent, styles.flipped]}>
-              {isGroup
-                ? "Personne n'a encore écrit dans ce salon. Un mot d'accueil suffit souvent."
-                : "Aucun message pour l'instant. Écrivez le premier."}
+              {readOnlyNote
+                ? "Aucun message à afficher."
+                : isGroup
+                  ? "Personne n'a encore écrit dans ce salon. Un mot d'accueil suffit souvent."
+                  : "Aucun message pour l'instant. Écrivez le premier."}
             </Text>
           }
           ListHeaderComponent={
@@ -897,6 +1082,7 @@ export default function ConversationScreen() {
                     onToggleReaction={handleReact}
                     onOpenImage={setViewing}
                     onRetry={handleRetry}
+                    onOpenTerms={() => setConditionsOuvertes(true)}
                   />
                 );
             }
@@ -922,16 +1108,9 @@ export default function ConversationScreen() {
         onSendVoice={(voice) => sendWith("", voice)}
         members={isGroup ? members : []}
         currentUserId={userId}
-        readOnlyNote={
-          chat?.archived_at
-            ? "Ce fil est archivé : on peut le relire, plus y écrire."
-            : isChannel && chat && !chat.can_post
-              ? chat.channel_kind === "jefs"
-                ? "Dans ce canal, on réagit — on ne répond pas."
-                : chat.channel_kind === "guide"
-                  ? "Seul Sangue Bi publie ici. Appui long pour réagir."
-                  : "Seuls les auteurs du canal publient ici. Appui long pour réagir."
-              : null
+        readOnlyNote={readOnlyNote}
+        readOnlyAction={
+          peer && peerBlocked ? { label: "Débloquer", onPress: () => confirmerDeblocage(peer, reload) } : null
         }
       />
 
@@ -953,6 +1132,31 @@ export default function ConversationScreen() {
         onReply={setReplyingTo}
         onCopy={handleCopy}
         onDelete={handleDelete}
+        onReport={canReport(acting) ? openReport : undefined}
+        onBlock={
+          canBlockActing
+            ? (m) => {
+                if (m.sender) confirmerBlocage({ id: m.sender.id, name: m.sender.name }, reload);
+              }
+            : undefined
+        }
+        blockLabel={`Bloquer ${prenom(acting?.sender?.name)}`}
+      />
+
+      <ReportSheet
+        message={reporting}
+        canBlock={canBlockReported}
+        bottomInset={insets.bottom}
+        onClose={() => setReporting(null)}
+        onBlocked={() => void reload()}
+      />
+
+      <TermsSheet
+        visible={conditionsOuvertes}
+        bottomInset={insets.bottom}
+        onAccepted={accepterConditions}
+        /* « Plus tard » : les bulles restent « En attente de votre accord ». */
+        onLater={() => setConditionsOuvertes(false)}
       />
 
       <Modal visible={!!viewing} transparent animationType="fade" onRequestClose={() => setViewing(null)}>
@@ -985,8 +1189,9 @@ function ConversationHeader({
   typingNames,
   onBack,
   onToggleMute,
-  onClear,
+  onOptions,
   onOpenMembers,
+  reportCount,
 }: {
   chat: Chat | null;
   members: ChatMember[];
@@ -996,10 +1201,12 @@ function ConversationHeader({
   typingNames: string[];
   onBack: () => void;
   onToggleMute: () => void;
-  /** Tête-à-tête : « Supprimer la discussion », chez moi seulement. */
-  onClear: () => void;
+  /** Tête-à-tête : le menu — bloquer / débloquer, supprimer la discussion (chez moi seulement). */
+  onOptions: () => void;
   /** Salon : l'écran des membres et de la modération. */
   onOpenMembers: () => void;
+  /** Signalements ouverts du salon, pour qui peut les traiter : une pastille sur l'accès aux membres. */
+  reportCount: number;
 }) {
   const isGroup = chat?.chat_type === "group";
 
@@ -1068,11 +1275,24 @@ function ConversationHeader({
             onPress={isGroup ? onOpenMembers : undefined}
             disabled={!isGroup}
             accessibilityRole={isGroup ? "button" : undefined}
-            accessibilityLabel={isGroup ? `Membres de ${chat.display_name}` : undefined}
+            accessibilityLabel={
+              isGroup
+                ? `Membres de ${chat.display_name}${
+                    reportCount > 0 ? `, ${reportCount} signalement${reportCount > 1 ? "s" : ""} à traiter` : ""
+                  }`
+                : undefined
+            }
           >
-            <Text style={styles.headerTitle} numberOfLines={1}>
-              {chat.display_name}
-            </Text>
+            <View style={styles.headerTitleRow}>
+              <Text style={[styles.headerTitle, styles.headerTitleText]} numberOfLines={1}>
+                {chat.display_name}
+              </Text>
+              {isGroup && reportCount > 0 ? (
+                <View style={styles.reportBadge}>
+                  <Text style={styles.reportBadgeLabel}>{reportCount > 99 ? "99+" : reportCount}</Text>
+                </View>
+              ) : null}
+            </View>
             {subtitle ? (
               <Text
                 style={[
@@ -1099,9 +1319,9 @@ function ConversationHeader({
           />
           {chat.chat_type === "direct" ? (
             <IconButton
-              icon={<Trash2 size={19} color={Ink[900]} strokeWidth={1.6} />}
-              accessibilityLabel="Supprimer la discussion"
-              onPress={onClear}
+              icon={<MoreVertical size={19} color={Ink[900]} strokeWidth={1.6} />}
+              accessibilityLabel="Options de la discussion : bloquer, supprimer"
+              onPress={onOptions}
             />
           ) : null}
         </>
@@ -1355,6 +1575,19 @@ const styles = StyleSheet.create({
   },
   headerText: { flex: 1, minWidth: 0, gap: 1 },
   headerTitle: { ...UIType.rowTitle, color: Ink[900] },
+  headerTitleRow: { flexDirection: "row", alignItems: "center", gap: Space.xs },
+  headerTitleText: { flexShrink: 1 },
+  /* Même pastille que les non-lus de la liste : Violet[900] sur Violet[300], 6,2:1. */
+  reportBadge: {
+    minWidth: 20,
+    height: 20,
+    paddingHorizontal: 6,
+    borderRadius: Radius.chip,
+    backgroundColor: Violet[300],
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  reportBadgeLabel: { ...UIType.badgeLabel, color: Violet[900] },
   headerSubtitle: { ...Type.micro, color: Ink[500] },
   /** En tête-à-tête — ou quand quelqu'un écrit — le sous-titre passe en violet. */
   headerSubtitleDirect: { color: Violet[700] },

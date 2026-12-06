@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import {
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -34,7 +35,7 @@ import {
   type DialCountry,
 } from "@/lib/dial-codes";
 import { AuthService } from "@/lib/auth.service";
-import { ouvrirConfidentialite } from "@/lib/legal";
+import { ouvrirConditions, ouvrirConfidentialite } from "@/lib/legal";
 import { useAuthStore } from "@/store/auth.store";
 import type { DaaraOption, LDDOption } from "@/types";
 import {
@@ -148,6 +149,13 @@ export default function RegisterScreen() {
     emailSent: boolean;
   } | null>(null);
 
+  /**
+   * Les conditions d'utilisation, cochées à la main (Apple 1.2) : sans elles,
+   * pas de compte. Hors du schéma zod : ce n'est pas un champ à corriger mais
+   * un accord, et le bouton dit pourquoi il est inactif.
+   */
+  const [accepteConditions, setAccepteConditions] = useState(false);
+
   /** `phone` reste la source de vérité du formulaire : on y écrit l'E.164. */
   const writePhone = useCallback(
     (next: DialCountry, digits: string) => {
@@ -247,6 +255,7 @@ export default function RegisterScreen() {
   }, [selectedLdd, loadDaaras, setValue]);
 
   const submit = async (values: FormValues) => {
+    if (!accepteConditions) return;
     try {
       await register({
         email: values.email || undefined,
@@ -255,6 +264,7 @@ export default function RegisterScreen() {
         last_name: values.last_name,
         phone: values.phone || undefined,
         daara_id: values.daara_id,
+        accept_terms: true,
       });
       setSuccess({
         firstName: values.first_name.trim(),
@@ -488,12 +498,42 @@ export default function RegisterScreen() {
               )}
             </View>
 
+            {/* Obligatoire : toucher la ligne coche, toucher le lien ouvre le texte. */}
+            <Pressable
+              onPress={() => setAccepteConditions((v) => !v)}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: accepteConditions }}
+              accessibilityLabel="J'accepte les conditions d'utilisation"
+              style={styles.consent}
+            >
+              <View style={[styles.case, accepteConditions && styles.caseOn]}>
+                {accepteConditions ? <Check size={14} color={Surface.default} strokeWidth={2.4} /> : null}
+              </View>
+              <Text style={styles.consentText}>
+                {"J'accepte les "}
+                <Text
+                  style={styles.footerLink}
+                  accessibilityRole="link"
+                  onPress={() => void ouvrirConditions()}
+                >
+                  {"conditions d'utilisation"}
+                </Text>
+                .
+              </Text>
+            </Pressable>
+
             <Button
               label="Créer mon compte"
               onPress={handleSubmit(submit)}
               loading={isLoading}
+              disabled={!accepteConditions}
               style={styles.submit}
             />
+            {!accepteConditions ? (
+              <Text style={styles.consentWhy}>
+                {"Cochez la case des conditions d'utilisation pour créer votre compte."}
+              </Text>
+            ) : null}
 
             {/* Avant l'envoi, pas après : c'est ici que le membre confie son
                 nom et son numéro pour la première fois. Même phrase que le web. */}
@@ -687,6 +727,25 @@ const styles = StyleSheet.create({
   },
   diasporaHintText: { ...Type.micro, color: Violet[900], flex: 1 },
   submit: { marginTop: Space.md },
+  consent: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Space.md,
+    minHeight: 44,
+    marginTop: Space.sm,
+  },
+  consentText: { ...Type.body, color: Ink[900], flex: 1 },
+  consentWhy: { ...Type.label, color: Ink[500], textAlign: "center" },
+  case: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    borderColor: Ink[300],
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  caseOn: { backgroundColor: Violet[700], borderColor: Violet[700] },
   successContent: {
     flexGrow: 1,
     paddingHorizontal: GUTTER,

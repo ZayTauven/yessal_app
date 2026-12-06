@@ -58,9 +58,24 @@ export function SuiviHome() {
     }
   }, []);
 
+  /* Même chargement que `load`, mais l'état n'est posé qu'après la réponse
+     (`react-hooks/set-state-in-effect`). La réponse d'une période quittée entre
+     temps est ignorée. */
   useEffect(() => {
-    load(periode);
-  }, [load, periode]);
+    let actif = true;
+    SuiviService.getSuivi(periode)
+      .then((next) => {
+        if (!actif) return;
+        setData(next);
+        setFailed(false);
+      })
+      .catch(() => {
+        if (actif) setFailed(true);
+      });
+    return () => {
+      actif = false;
+    };
+  }, [periode]);
 
   const refresh = useCallback(() => {
     setRefreshing(true);

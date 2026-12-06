@@ -11,9 +11,12 @@
 import api from "./api";
 
 import type {
+  AccountDeletionPreview,
+  AccountDeletionResult,
   MessagingPreferences,
   MessagingPreferencesPatch,
 } from "@/types/profile.types";
+import type { TermsAcceptance } from "@/types/moderation.types";
 
 /**
  * Les préférences de messagerie. Le serveur les CRÉE à la volée
@@ -72,6 +75,41 @@ export const ProfileService = {
       if (typeof row.campaign === "number") campaigns.add(row.campaign);
     }
     return { total, campaignCount: campaigns.size };
+  },
+
+  /**
+   * Ce que « Supprimer mon compte » effacerait, et ce qui resterait.
+   *
+   * Lu à l'ouverture de l'écran de suppression. `can_delete` à faux n'est pas
+   * une panne : le serveur refuse pour une raison métier (dernier
+   * administrateur…), et `blocking_reason` la dit déjà au membre.
+   */
+  async getDeletionPreview(): Promise<AccountDeletionPreview> {
+    return api.get<AccountDeletionPreview>("profile/delete/");
+  },
+
+  /**
+   * Supprime (anonymise) le compte. IRRÉVERSIBLE.
+   *
+   * Lève une `ApiError` : 400 `{error}` (mot de passe absent ou faux), 409
+   * `{error}` (refus métier). Le message `error` est rédigé par le serveur
+   * pour le membre : l'appelant l'affiche tel quel (`messageApi`).
+   *
+   * Après un 200, TOUS les jetons sont révoqués : l'appelant doit fermer la
+   * session locale aussitôt (`useAuthStore.logout`), tout appel suivant
+   * tomberait en 401.
+   */
+  async deleteMyAccount(password: string): Promise<AccountDeletionResult> {
+    return api.post<AccountDeletionResult>("profile/delete/", { password });
+  },
+
+  /**
+   * Accepte les conditions d'utilisation. Sans elles, le serveur refuse
+   * l'envoi d'un message et la création d'un salon (403 `terms_required`).
+   * Rend la date retenue : l'appelant la repose sur l'utilisateur du store.
+   */
+  async acceptTerms(): Promise<TermsAcceptance> {
+    return api.post<TermsAcceptance>("profile/accept-terms/", {});
   },
 };
 

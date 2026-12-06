@@ -5,13 +5,14 @@
  * (L'appui long existait une fois, pour supprimer, et retirait la bulle sans
  * le dire au serveur — il avait été retiré pour cela.) Le geste revient, avec
  * ce que toute messagerie propose : une rangée de réactions rapides, puis
- * Répondre · Copier · Supprimer (ses propres messages seulement).
+ * Répondre · Copier · Signaler (les messages des autres) · Supprimer (ses
+ * propres messages seulement).
  *
  * Une feuille plutôt qu'un menu flottant : la cible fait toute la largeur, se
  * touche du pouce, et ne masque pas la bulle visée.
  */
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
-import { Copy, Pencil, Pin, PinOff, Reply, Trash2 } from "lucide-react-native";
+import { Ban, Copy, Flag, Pencil, Pin, PinOff, Reply, Trash2 } from "lucide-react-native";
 
 import type { Message } from "@/types/content.types";
 import { Border, Font, GUTTER, HIT, Ink, Radius, Space, Status, Surface, Type, Violet } from "@/theme";
@@ -36,6 +37,20 @@ interface MessageActionsProps {
   onPin?: (message: Message) => void;
   /** Ce message est-il déjà épinglé ? Le geste devient alors « Désépingler ». */
   isPinned?: boolean;
+  /**
+   * Signaler à l'administration (Apple 1.2). Absent sur ses propres messages,
+   * les messages système, les cartes de Jëf et les messages supprimés —
+   * l'appelant en décide, le serveur les refuserait.
+   */
+  onReport?: (message: Message) => void;
+  /**
+   * « Bloquer <prénom> », sous « Signaler ». Absent pour un administrateur,
+   * un membre déjà bloqué, ses propres messages, les messages système et les
+   * cartes. La confirmation est celle de `lib/blocage.ts`.
+   */
+  onBlock?: (message: Message) => void;
+  /** Le libellé du geste — « Bloquer Fatou ». */
+  blockLabel?: string;
 }
 
 export function MessageActions({
@@ -52,6 +67,9 @@ export function MessageActions({
   onEdit,
   onPin,
   isPinned = false,
+  onReport,
+  onBlock,
+  blockLabel = "Bloquer",
 }: MessageActionsProps) {
   const visible = !!message;
   const mineEmojis = new Set(message?.reactions.filter((r) => r.reacted_by_me).map((r) => r.emoji));
@@ -114,6 +132,12 @@ export function MessageActions({
             label={isPinned ? "Désépingler" : "Épingler en tête du fil"}
             onPress={run(onPin)}
           />
+        ) : null}
+        {onReport ? (
+          <Action icon={<Flag size={20} color={Ink[900]} strokeWidth={1.7} />} label="Signaler" onPress={run(onReport)} />
+        ) : null}
+        {onBlock ? (
+          <Action icon={<Ban size={20} color={Ink[900]} strokeWidth={1.7} />} label={blockLabel} onPress={run(onBlock)} />
         ) : null}
         {canDelete ? (
           <Action

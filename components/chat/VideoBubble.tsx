@@ -6,7 +6,9 @@ import { useVideoPlayer, VideoView } from "expo-video";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Play, X } from "lucide-react-native";
 
+import { NBSP } from "@/lib/format";
 import { formatDuree, formatPoids } from "@/lib/upload";
+import type { LocalMessageStatus } from "@/types/content.types";
 import { Font, Space, Type, Violet } from "@/theme";
 
 /**
@@ -22,14 +24,22 @@ interface VideoBubbleProps {
   duration?: number | null;
   size?: number | null;
   /** Bulle pas encore confirmée par le serveur. */
-  sending?: { status: "sending" | "failed"; progress?: number } | null;
+  sending?: { status: LocalMessageStatus; progress?: number } | null;
   onLongPress?: () => void;
 }
 
 export function VideoBubble({ url, thumbnail, duration, size, sending = null, onLongPress }: VideoBubbleProps) {
   const [open, setOpen] = useState(false);
   const facts = [formatDuree(duration), size ? formatPoids(size) : ""].filter(Boolean).join(" · ");
-  const etat = sending ? (sending.status === "failed" ? "Échec de l'envoi" : `Envoi ${sending.progress ?? 0} %`) : null;
+  const etat = sending
+    ? sending.status === "sending"
+      ? `Envoi ${sending.progress ?? 0}${NBSP}%`
+      : sending.status === "terms"
+        ? "En attente"
+        : sending.status === "refused"
+          ? "Non remise"
+          : "Échec de l'envoi"
+    : null;
 
   return (
     <>
